@@ -1,112 +1,94 @@
 # PT2 Oncall Triage
 
-This directory contains tools and documentation for PT2 oncall issue triage.
+Tools for triaging PyTorch PT2 GitHub issues with Claude Code.
 
 ## Quick Start
 
-1. **Fetch issues to triage:**
-   ```bash
-   gh issue list --repo pytorch/pytorch \
-     --search 'is:open is:issue label:"oncall: pt2" -label:triaged -label:"triage review" -label:"oncall: export" -label:"oncall: cpu inductor"' \
-     --limit 100 --json number,title,labels,createdAt,author
-   ```
+```bash
+cd /path/to/pt2-triage
 
-2. **Save issue details for review:**
-   ```bash
-   for issue in <issue_numbers>; do
-     gh issue view $issue --repo pytorch/pytorch --json number,title,body,labels,author,createdAt > issues/$issue.json
-   done
-   ```
+# Start Claude Code and begin triage
+claude
 
-3. **Review with Claude Code:**
-   ```
-   Read the skill files in .claude/skills/ and help me triage these issues
-   ```
+# Then say:
+# "Read the skill files in .claude/skills/ and help me triage PT2 issues"
+```
 
-4. **Apply labels:**
-   ```bash
-   python3 issues/apply_triage.py --dry-run  # Preview
-   python3 issues/apply_triage.py --apply    # Apply
-   ```
+Claude will:
+1. Fetch untriaged issues from pytorch/pytorch
+2. Analyze each issue and propose labels
+3. Record decisions in `issues/triage_decisions.json`
+4. Apply labels via `gh issue edit`
 
-## Files
+## Repository Structure
 
 ```
 pt2-triage/
-├── .claude/skills/
-│   ├── pt2-triage.md        # Main triage instructions
-│   └── pt2-triage-rubric.md # Labeling decision guidelines
+├── .claude/
+│   ├── settings.local.json     # Pre-approved gh commands
+│   └── skills/
+│       ├── pt2-triage.md       # Main triage workflow
+│       └── pt2-triage-rubric.md # Labeling guidelines
 ├── issues/
-│   ├── *.json               # Individual issue data
-│   ├── triage_decisions.json # Triage decisions (source of truth)
-│   └── apply_triage.py      # Script to apply labels
+│   ├── triage_decisions.json   # Triage decisions (populated during session)
+│   └── apply_triage.py         # Batch label application script
 └── README.md
 ```
 
-## Workflow
+## Manual Commands
 
-### 1. Fetch and Review Issues
+### Fetch untriaged issues
 
-Pull the current triage queue and save each issue to a JSON file for review.
+```bash
+gh issue list --repo pytorch/pytorch \
+  --search 'is:open is:issue label:"oncall: pt2" -label:triaged -label:"triage review" -label:"oncall: export" -label:"oncall: cpu inductor"' \
+  --limit 100 --json number,title,labels,createdAt,author
+```
 
-### 2. Analyze Each Issue
+### Save issue details for offline review
 
-For each issue, determine:
-- **Component labels** (dynamo, inductor, dynamic shapes, etc.)
-- **Priority** (high if: crash, silent wrong results, regression)
-- **Action** (triaged, needs research, redirect)
+```bash
+gh issue view <number> --repo pytorch/pytorch --json number,title,body,labels,author,createdAt > issues/<number>.json
+```
 
-See `.claude/skills/pt2-triage-rubric.md` for detailed guidance.
+### Apply labels
 
-### 3. Record Decisions
+```bash
+# Preview changes
+python3 issues/apply_triage.py --dry-run
 
-Edit `issues/triage_decisions.json` with your decisions:
+# Apply to single issue
+python3 issues/apply_triage.py --apply --issue 12345
+
+# Apply all
+python3 issues/apply_triage.py --apply
+
+# Filter by category
+python3 issues/apply_triage.py --apply --category high
+python3 issues/apply_triage.py --apply --category redirect
+```
+
+## Triage Decision Format
+
+The `issues/triage_decisions.json` file tracks decisions:
 
 ```json
 {
-  "ISSUE_NUMBER": {
-    "title": "Issue title",
-    "priority": "high|normal",
-    "add_labels": ["label1", "label2"],
-    "remove_labels": [],
-    "action": "triaged|needs research|redirect",
-    "note": "Brief explanation"
+  "generated": "2026-01-20",
+  "issues": {
+    "12345": {
+      "title": "Issue title",
+      "priority": "high|normal",
+      "add_labels": ["module: dynamo", "module: dynamic shapes"],
+      "remove_labels": [],
+      "action": "triaged|needs research|redirect|triage review",
+      "note": "Brief explanation"
+    }
   }
 }
 ```
 
-### 4. Apply Labels
-
-```bash
-# Preview all changes
-python3 issues/apply_triage.py --dry-run
-
-# Apply to specific category
-python3 issues/apply_triage.py --dry-run --category high
-
-# Apply to single issue
-python3 issues/apply_triage.py --apply --issue 172693
-
-# Apply all
-python3 issues/apply_triage.py --apply
-```
-
-## Key Rubric Points
-
-### Don't Over-Tag
-
-- **dynamo vs dynamic shapes:** If `dynamic=False` fixes it → `module: dynamic shapes` only
-- **pt2-dispatcher:** Only if the bug is IN dispatcher code, not just on the call path
-- **When unsure:** Better to under-tag than over-tag
-
-### Don't Redirect Incorrectly
-
-Ask: "Where would the fix be made?"
-- Fix in PT2 code → PT2 owns it, don't redirect
-- Fix in MKLDNN code → redirect to `oncall: cpu inductor`
-- Fix in export-specific code → redirect to `oncall: export`
-
-### High Priority Criteria
+## High Priority Criteria
 
 - Crash (segfault, device-side assert)
 - Silently wrong results
@@ -121,14 +103,18 @@ Ask: "Where would the fix be made?"
 | Core | `module: dynamo`, `module: inductor`, `module: dynamic shapes` |
 | Dispatcher | `module: pt2-dispatcher`, `module: aotdispatch`, `module: faketensor` |
 | Functorch | `module: functorch`, `dynamo-functorch` |
-| Areas | `module: compile ux`, `module: compile-time`, `compile-cache` |
-| Status | `triaged`, `needs research`, `needs reproduction`, `actionable` |
+| UX | `module: compile ux`, `module: compile-time` |
 | Redirects | `oncall: cpu inductor`, `oncall: export`, `oncall: distributed` |
 
-## Tips
+## Key Rubric Points
 
-- Check issue comments for debugging info before deciding on component labels
-- For correctness issues without clear signals, run repro with different backends:
-  - `backend="aot_eager"` passes but `backend="inductor"` fails → inductor bug
-  - `backend="aot_eager"` fails → pt2-dispatcher bug
-- Add domain labels (e.g., `module: dtensor`) for visibility even when not redirecting
+**Don't over-tag:**
+- `dynamic=False` fixes it → `module: dynamic shapes` only, not `module: dynamo`
+- `pt2-dispatcher` only if bug is IN dispatcher code, not just on call path
+
+**Don't redirect incorrectly:**
+- Ask "where would the fix be made?"
+- Fix in PT2 code → PT2 owns it
+- Fix in MKLDNN → redirect to `oncall: cpu inductor`
+
+See `.claude/skills/pt2-triage-rubric.md` for detailed guidelines.
