@@ -1,8 +1,10 @@
 # PT2 Oncall Triage Skill
 
-This skill helps the PT2 oncall triage GitHub issues for pytorch/pytorch.
+This skill helps the PT2 oncall deep-triage issues already labeled `oncall: pt2` in pytorch/pytorch.
 
-**See also:** `pt2-triage-rubric.md` for labeling decision guidelines.
+**Use this when:** You are the PT2 oncall and need to triage the PT2 queue specifically.
+
+**Labels reference:** See `labels/triage_labels.json` for valid labels. See also `pt2-triage-rubric.md` for labeling decision guidelines.
 
 ## Query URL
 
@@ -32,15 +34,21 @@ Apply ONE of these labels and do nothing else:
 - For general questions, close and redirect to https://discuss.pytorch.org/
 
 #### C. Is it HIGH PRIORITY?
-Mark `high priority` if ANY of these apply:
+
+**CRITICAL:** If you believe an issue is high priority, you MUST flag it for human review:
+1. Set `action` to `triage review` (not `triaged`)
+2. Set `priority` to `high`
+3. Add a note explaining why
+
+Do NOT directly add `high priority` label without human confirmation.
+
+High priority criteria:
 - **Crash** (segfault or illegal memory access, NOT RuntimeError)
 - **Silently wrong results** (correctness issue)
 - **Regression** (something used to work but doesn't anymore)
 - **Flaky test** (usually indicates regression somewhere)
 - **Important model regressed** in performance (>10%)
 - **Important customers** like Huggingface or common usage patterns
-
-Note: Adding `high priority` auto-adds `triage review`
 
 #### D. Add Component Labels (1+)
 Core components:
@@ -73,7 +81,7 @@ Documentation:
 #### E. Add Holistic Area Labels (if applicable)
 UX-related:
 - `module: performance` - Performance issues
-- `module: startup-compile-tracing time` - Startup/compile/tracing time (VERY important to label!)
+- `module: compile-time` - Compilation time issues
 - `module: graph breaks` - Graph break issues
 - `module: memory usage` - Memory usage issues
 - `module: compile ux` - UX issues (unclear APIs, bad error messages, programming model)
